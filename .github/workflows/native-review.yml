@@ -21,7 +21,7 @@ jobs:
         with:
           ref: ${{ inputs.head_ref || github.sha }}
       - name: Review dependencies using GitHub Advisory Database
-        uses: actions/dependency-review-action@v4
+        uses: actions/dependency-review-action@v5
         with:
           base-ref: ${{ github.event.pull_request.base.sha || inputs.base_ref }}
           head-ref: ${{ github.event.pull_request.head.sha || inputs.head_ref }}
