@@ -44,7 +44,7 @@ jobs:
           bin/trivy fs --format spdx-json --output evidence/sca/juice-shop.spdx.json juice-shop
           bin/trivy fs --scanners vuln --format table juice-shop > evidence/sca/juice-shop.trivy.txt
           python -c "import json; d=json.load(open('evidence/sca/juice-shop.trivy.json')); assert any(r.get('Packages') for r in d.get('Results', [])), 'No package coverage'"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: three-app-sca-evidence
