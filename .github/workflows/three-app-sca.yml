@@ -1,0 +1,44 @@
+name: Three application SCA evidence
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install official scanners with SHA256 verification
+        shell: python
+        run: |
+          from pathlib import Path
+          Path('scripts').mkdir(exist_ok=True)
+          Path('scripts/bootstrap_tools.py').write_text('"""Install official Linux/amd64 SCA release binaries, verifying SHA-256."""\nimport hashlib\nimport json\nimport pathlib\nimport tarfile\nimport urllib.request\n\nROOT = pathlib.Path(__file__).resolve().parents[1]\n\n\ndef get(url):\n    req = urllib.request.Request(url, headers={"User-Agent": "sca-practical-0201"})\n    with urllib.request.urlopen(req, timeout=180) as response:\n        return response.read()\n\n\ndef main():\n    destination = ROOT / "bin"\n    destination.mkdir(exist_ok=True)\n    downloads = ROOT / "downloads"\n    downloads.mkdir(exist_ok=True)\n    versions = {}\n    for repo, name, suffix in [\n        ("aquasecurity/trivy", "trivy", "Linux-64bit.tar.gz"),\n        ("anchore/syft", "syft", "linux_amd64.tar.gz"),\n        ("anchore/grype", "grype", "linux_amd64.tar.gz"),\n    ]:\n        release = json.loads(get(f"https://api.github.com/repos/{repo}/releases/latest"))\n        assets = release["assets"]\n        archive = next(a for a in assets if a["name"].endswith(suffix))\n        checksums = next(a for a in assets if a["name"].endswith("checksums.txt"))\n        expected = next(line.split()[0] for line in get(checksums["browser_download_url"]).decode().splitlines()\n                        if line.split()[-1].lstrip("*") == archive["name"])\n        print(f"Downloading {name} {release[\'tag_name\']}", flush=True)\n        data = get(archive["browser_download_url"])\n        actual = hashlib.sha256(data).hexdigest()\n        if actual != expected:\n            raise RuntimeError(f"Checksum mismatch: {archive[\'name\']}")\n        path = downloads / archive["name"]\n        path.write_bytes(data)\n        with tarfile.open(path) as tar:\n            member = next(m for m in tar.getmembers() if pathlib.PurePosixPath(m.name).name == name)\n            if not member.isfile():\n                raise RuntimeError("Not a regular binary")\n            (destination / name).write_bytes(tar.extractfile(member).read())\n        (destination / name).chmod(0o755)\n        versions[name] = {"version": release["tag_name"], "url": archive["browser_download_url"],\n                          "sha256": actual, "checksum_verified": True}\n    (ROOT / "evidence").mkdir(exist_ok=True)\n    (ROOT / "evidence/tool-releases.json").write_text(json.dumps(versions, indent=2) + "\\n")\n\n\nif __name__ == "__main__":\n    main()\n')
+          import subprocess
+          subprocess.run(['python', 'scripts/bootstrap_tools.py'], check=True)
+      - name: Scan immutable upstream snapshots
+        env:
+          TRIVY_TIMEOUT: 20m
+        run: |
+          mkdir -p evidence/sca
+          git clone --depth 1 --branch v2.8.4 https://github.com/caddyserver/caddy.git caddy
+          git clone --depth 1 --branch v17.1.1 https://github.com/juice-shop/juice-shop.git juice-shop
+          git -C caddy rev-parse HEAD > evidence/sca/caddy-source-sha.txt
+          git -C juice-shop rev-parse HEAD > evidence/sca/juice-shop-source-sha.txt
+          bin/syft dir:caddy -o syft-json=evidence/sca/caddy.syft.json -o cyclonedx-json=evidence/sca/caddy.cdx.json -o spdx-json=evidence/sca/caddy.spdx.json
+          bin/grype sbom:evidence/sca/caddy.syft.json -o json --file evidence/sca/caddy.grype.json
+          bin/grype sbom:evidence/sca/caddy.syft.json -o table > evidence/sca/caddy.grype.txt
+          bin/trivy fs --scanners vuln --list-all-pkgs --format json --output evidence/sca/juice-shop.trivy.json juice-shop
+          bin/trivy fs --format cyclonedx --output evidence/sca/juice-shop.cdx.json juice-shop
+          bin/trivy fs --format spdx-json --output evidence/sca/juice-shop.spdx.json juice-shop
+          bin/trivy fs --scanners vuln --format table juice-shop > evidence/sca/juice-shop.trivy.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: three-app-sca-evidence
+          path: evidence/
+          if-no-files-found: error
