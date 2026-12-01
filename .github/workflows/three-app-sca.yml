@@ -12,6 +12,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Install official scanners with SHA256 verification
         shell: python
         run: |
@@ -29,6 +32,10 @@ jobs:
           git clone --depth 1 --branch v17.1.1 https://github.com/juice-shop/juice-shop.git juice-shop
           git -C caddy rev-parse HEAD > evidence/sca/caddy-source-sha.txt
           git -C juice-shop rev-parse HEAD > evidence/sca/juice-shop-source-sha.txt
+          (cd juice-shop && npm install --package-lock-only --ignore-scripts --legacy-peer-deps)
+          (cd juice-shop/frontend && npm install --package-lock-only --ignore-scripts --legacy-peer-deps)
+          cp juice-shop/package-lock.json evidence/sca/juice-shop.package-lock.json
+          cp juice-shop/frontend/package-lock.json evidence/sca/juice-shop-frontend.package-lock.json
           bin/syft dir:caddy -o syft-json=evidence/sca/caddy.syft.json -o cyclonedx-json=evidence/sca/caddy.cdx.json -o spdx-json=evidence/sca/caddy.spdx.json
           bin/grype sbom:evidence/sca/caddy.syft.json -o json --file evidence/sca/caddy.grype.json
           bin/grype sbom:evidence/sca/caddy.syft.json -o table > evidence/sca/caddy.grype.txt
@@ -36,6 +43,7 @@ jobs:
           bin/trivy fs --format cyclonedx --output evidence/sca/juice-shop.cdx.json juice-shop
           bin/trivy fs --format spdx-json --output evidence/sca/juice-shop.spdx.json juice-shop
           bin/trivy fs --scanners vuln --format table juice-shop > evidence/sca/juice-shop.trivy.txt
+          python -c "import json; d=json.load(open('evidence/sca/juice-shop.trivy.json')); assert any(r.get('Packages') for r in d.get('Results', [])), 'No package coverage'"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
