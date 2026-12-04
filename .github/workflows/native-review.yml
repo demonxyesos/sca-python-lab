@@ -28,7 +28,7 @@ jobs:
           fail-on-severity: moderate
           retry-on-snapshot-warnings: true
           retry-on-snapshot-warnings-timeout: 180
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install after security gate passes
